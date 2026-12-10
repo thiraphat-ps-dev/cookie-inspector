@@ -1,0 +1,866 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<!-- No network access at all: the page reasons about the headers you paste; it never sends a request. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Cookie Inspector</title>
+<meta name="description" content="Paste Set-Cookie headers and see how the browser reads them: which attributes count, whether the cookie is stored, whether a given request sends it and why, what document.cookie shows, and the corrected Set-Cookie line. Runs entirely in your browser.">
+<script>
+try { var t = localStorage.getItem('cookie-inspector:theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<style>
+:root{
+  color-scheme:light;
+  --page:#f6f6f4;--card:#fff;--well:#f1f1ee;--border:#e3e3e0;--text:#191919;--muted:#666;--accent:#257de0;--accent-bg:#e6f0fc;
+  --bad:#b3261e;--bad-bg:#fdecea;--warn:#8a5a00;--warn-bg:#fff4d6;--ok:#0b6b2a;--ok-bg:#e7f5ea;--skip:#8a8a85;
+  --sans:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+  color-scheme:dark;--page:#111;--card:#191919;--well:#222;--border:#2e2e2e;--text:#f2f2f2;--muted:#a3a3a3;--accent:#5aa2f0;--accent-bg:#16263a;
+  --bad:#ff8a80;--bad-bg:#3a1a18;--warn:#ffcc4d;--warn-bg:#3a2f10;--ok:#7ddc95;--ok-bg:#15301c;--skip:#6f6f6f;
+}}
+:root[data-theme="dark"]{
+  color-scheme:dark;--page:#111;--card:#191919;--well:#222;--border:#2e2e2e;--text:#f2f2f2;--muted:#a3a3a3;--accent:#5aa2f0;--accent-bg:#16263a;
+  --bad:#ff8a80;--bad-bg:#3a1a18;--warn:#ffcc4d;--warn-bg:#3a2f10;--ok:#7ddc95;--ok-bg:#15301c;--skip:#6f6f6f;
+}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.5 var(--sans);overflow-x:clip}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{max-width:1160px;margin:0 auto;padding:40px 16px 80px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+h1{font-size:30px;margin:0 0 6px;letter-spacing:-.01em}
+.lede{color:var(--muted);margin:0;max-width:66ch}
+.iconbtn{flex:none;width:36px;height:36px;border-radius:10px;border:1px solid var(--border);background:var(--card);cursor:pointer;display:grid;place-items:center}
+.iconbtn:hover{background:var(--well)}
+.btn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:6px 12px;cursor:pointer;font-size:14px}
+.btn:hover{background:var(--well)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{filter:brightness(1.08);background:var(--accent)}
+.btn.sm{padding:2px 9px;font-size:13px}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-top:20px}
+.bar select{border:1px solid var(--border);border-radius:8px;background:var(--card);padding:5px 8px;font-size:14px;max-width:100%}
+.bar .check{margin:0}
+.privacy{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px;margin-left:auto}
+.privacy svg{color:var(--ok);flex:none}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.panel{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.panel h2{font-size:14px;margin:0 0 8px;display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+.panel h2 span{font-weight:400;color:var(--muted);font-size:12px}
+label.f{display:block;font-size:12px;color:var(--muted);margin:8px 0 3px}
+input.t,select.t,textarea{width:100%;border:1px solid var(--border);border-radius:8px;background:var(--page);padding:6px 9px;font:13px var(--mono)}
+select.t{font-family:var(--sans)}
+textarea{min-height:110px;resize:vertical;line-height:1.45}
+.hint{font-size:12px;color:var(--muted);margin:6px 0 0}
+.check{display:flex;gap:6px;align-items:center;font-size:13px;margin-top:8px;cursor:pointer}
+.err{color:var(--bad);font-size:13px;margin-top:8px}
+.verdict{margin-top:24px;border-radius:14px;padding:16px 18px;border:1px solid var(--border)}
+.verdict.ok{background:var(--ok-bg);border-color:transparent}
+.verdict.bad{background:var(--bad-bg);border-color:transparent}
+.verdict.mixed{background:var(--warn-bg);border-color:transparent}
+.verdict.none{background:var(--card)}
+.verdict .vh{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.verdict h2{margin:0;font-size:20px}
+.verdict.ok h2{color:var(--ok)}
+.verdict.bad h2{color:var(--bad)}
+.verdict.mixed h2{color:var(--warn)}
+.verdict p{margin:6px 0 0}
+h2.sec{font-size:15px;margin:28px 0 10px}
+.cks{display:grid;gap:12px}
+.ck{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.ckhead{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.ckhead .nm{font:600 15px var(--mono);word-break:break-all}
+.ckhead .val{font:13px var(--mono);color:var(--muted);word-break:break-all}
+.badges{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.badge{font:600 12px var(--sans);padding:2px 8px;border-radius:999px;white-space:nowrap}
+.badge.ok{background:var(--ok-bg);color:var(--ok)}
+.badge.bad{background:var(--bad-bg);color:var(--bad)}
+.badge.warn{background:var(--warn-bg);color:var(--warn)}
+.badge.skip{background:var(--well);color:var(--muted)}
+.raw{font:12px/1.45 var(--mono);color:var(--muted);margin:6px 0 0;word-break:break-all}
+.attrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:10px 0 0}
+.attr{background:var(--well);border-radius:8px;padding:5px 9px}
+.attr .k{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.attr .v{font:13px var(--mono);word-break:break-word}
+.ignored{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:baseline;font-size:13px;color:var(--muted)}
+.chip{font:12px var(--mono);padding:3px 8px;border-radius:6px;word-break:break-all}
+.chip.n{background:var(--bad-bg);color:var(--bad);text-decoration:line-through}
+.chip.y{background:var(--ok-bg);color:var(--ok)}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+@media (max-width:760px){.cols{grid-template-columns:1fr}}
+.cols h3{font-size:13px;margin:0 0 6px;color:var(--muted);font-weight:600}
+.steps{list-style:none;margin:0;padding:0;display:grid;gap:5px}
+.step{display:flex;gap:10px;align-items:flex-start;background:var(--page);border:1px solid var(--border);border-radius:9px;padding:7px 10px}
+.step .ic{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font:700 11px var(--sans);color:#fff;margin-top:1px}
+:root[data-theme="dark"] .step .ic{color:#111}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .step .ic{color:#111}}
+.step.pass .ic{background:var(--ok)}
+.step.fail .ic{background:var(--bad)}
+.step.warn .ic{background:var(--warn)}
+.step.skip .ic{background:var(--skip)}
+.step.info .ic{background:var(--accent)}
+.step .tt{font-weight:600;font-size:13.5px}
+.step .dd{color:var(--muted);font-size:13.5px;margin-top:1px}
+.step code,.verdict code,.note code,.ck code{font-size:12.5px;word-break:break-all}
+pre{margin:0;padding:12px 14px;background:var(--card);border:1px solid var(--border);border-radius:10px;font:12.5px/1.5 var(--mono);overflow:auto;white-space:pre-wrap;word-break:break-all}
+.fixhead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;font-size:13px;color:var(--muted);flex-wrap:wrap}
+.fixhead select{border:1px solid var(--border);border-radius:8px;background:var(--card);padding:5px 8px;font-size:14px;max-width:100%}
+.fixnotes{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:13.5px}
+.outgrid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:760px){.outgrid{grid-template-columns:1fr}}
+.outgrid h3{font-size:13px;margin:0 0 6px;font-weight:600}
+.outgrid h3 span{font-weight:400;color:var(--muted)}
+.notes{display:grid;gap:6px}
+.note{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:8px 12px;font-size:14px}
+.note b{display:block}
+footer{margin-top:48px;color:var(--muted);font-size:13px;display:flex;flex-wrap:wrap;gap:8px 20px;justify-content:space-between}
+footer a{color:var(--muted)}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Cookie Inspector</h1>
+      <p class="lede">Paste the Set-Cookie headers a server sent and see how the browser reads them: which attributes count, whether each cookie is stored, whether a given request carries it and why, what JavaScript can see, and the corrected Set-Cookie line.</p>
+    </div>
+    <button class="iconbtn" id="theme" type="button" aria-label="Switch to dark theme">
+      <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+    </button>
+  </header>
+
+  <div class="bar">
+    <button class="btn primary" id="loadSample" type="button">Load the sample</button>
+    <label for="scenario" style="font-size:14px">More samples:</label>
+    <select id="scenario">
+      <option value="">Choose…</option>
+      <option value="widget">Widget embedded on another site</option>
+      <option value="local">Local dev: localhost and 127.0.0.1</option>
+      <option value="logout">A logout that does not delete the cookie</option>
+    </select>
+    <button class="btn" id="reset" type="button">Clear</button>
+    <label class="check"><input type="checkbox" id="showValues"> Show cookie values</label>
+    <span class="privacy"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5 2.5 3.8v3.9c0 3.2 2.3 5.9 5.5 6.8 3.2-.9 5.5-3.6 5.5-6.8V3.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m5.6 8 1.7 1.7 3.2-3.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>Nothing is sent anywhere. This page cannot make network requests.</span>
+  </div>
+
+  <section class="grid">
+    <div class="panel">
+      <h2>1. Set-Cookie headers <span>one per line, or a whole response</span></h2>
+      <textarea id="sc" spellcheck="false" style="min-height:260px" placeholder="Set-Cookie: session_id=abc123; Path=/; Secure; HttpOnly; SameSite=Lax&#10;Set-Cookie: theme=dark; Max-Age=31536000"></textarea>
+      <p class="hint">Copy from DevTools → Network → the response → Headers (Raw), or paste <code>curl -i</code> output or a HAR file's JSON.</p>
+    </div>
+    <div class="panel">
+      <h2>2. Where they were set <span>the response that carried them</span></h2>
+      <label class="f" for="setUrl">Response URL</label>
+      <input class="t" id="setUrl" placeholder="https://shop.example.com/login" spellcheck="false">
+      <label class="f" for="setBy">Loaded as</label>
+      <select class="t" id="setBy">
+        <option value="nav">a page load or link (top-level navigation)</option>
+        <option value="iframe">an iframe inside another page</option>
+        <option value="sub">an image, script or stylesheet on a page</option>
+        <option value="fetchinc">fetch or XHR with credentials: 'include'</option>
+        <option value="fetchso">fetch with default credentials (same-origin)</option>
+      </select>
+      <div id="setPageWrap" hidden>
+        <label class="f" for="setPage">On the page (top-level URL)</label>
+        <input class="t" id="setPage" placeholder="https://news.example.org/article" spellcheck="false">
+      </div>
+      <label class="f" for="tpc">Third-party cookies in the browser</label>
+      <select class="t" id="tpc">
+        <option value="allow">allowed (Chrome and Edge default)</option>
+        <option value="block">blocked (user setting, Chrome Incognito)</option>
+      </select>
+      <label class="f" for="existing">Secure cookies already stored for this site (names, optional)</label>
+      <input class="t" id="existing" placeholder="session_id, __Host-csrf" spellcheck="false">
+    </div>
+    <div class="panel">
+      <h2>3. A request to check <span>will it carry the cookies?</span></h2>
+      <label class="f" for="reqUrl">Request URL</label>
+      <input class="t" id="reqUrl" placeholder="https://api.example.com/v1/cart" spellcheck="false">
+      <label class="f" for="reqPage">Made from the page</label>
+      <input class="t" id="reqPage" placeholder="https://shop.example.com/cart" spellcheck="false">
+      <label class="f" for="reqKind">Request kind</label>
+      <select class="t" id="reqKind">
+        <option value="navget">link click or redirect (top-level GET)</option>
+        <option value="navpost">form POST (top-level)</option>
+        <option value="iframe">iframe</option>
+        <option value="sub">image, script or stylesheet</option>
+        <option value="fetchinc">fetch or XHR with credentials: 'include'</option>
+        <option value="fetchso">fetch with default credentials (same-origin)</option>
+        <option value="fetchomit">fetch with credentials: 'omit'</option>
+      </select>
+      <label class="f" for="age">Cookie age at the time of the request</label>
+      <select class="t" id="age">
+        <option value="old">older than 2 minutes</option>
+        <option value="fresh">set in the last 2 minutes</option>
+      </select>
+    </div>
+  </section>
+
+  <div id="out" aria-live="polite"></div>
+
+  <footer>
+    <span>Cookie Inspector · one HTML file, MIT licensed · part of <a href="https://thiraphat-ps-dev.github.io/thira-tools/">Thira Tools</a></span>
+    <a href="https://github.com/thiraphat-ps-dev/cookie-inspector">Source</a>
+  </footer>
+</main>
+
+<script>
+(function () {
+'use strict';
+
+/* ---------- Helpers ---------- */
+var $ = function (id) { return document.getElementById(id); };
+function h(tag, props) {
+  var el = document.createElement(tag);
+  if (props) for (var k in props) {
+    var v = props[k];
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'text') el.textContent = v;
+    else if (k.slice(0, 2) === 'on') el.addEventListener(k.slice(2), v);
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (var i = 2; i < arguments.length; i++) add(el, arguments[i]);
+  return el;
+}
+function add(el, c) {
+  if (c == null || c === false) return;
+  if (Array.isArray(c)) { c.forEach(function (x) { add(el, x); }); return; }
+  el.append(c.nodeType ? c : String(c));
+}
+function code(t) { return h('code', { text: t }); }
+// Steps carry their detail as an array of strings and {c: 'code'} parts, so the same data renders to DOM and Markdown.
+function C(t) { return { c: String(t) }; }
+function toNodes(parts) { return (parts || []).map(function (p) { return p && typeof p === 'object' ? code(p.c) : p; }); }
+function toText(parts, md) { return (parts || []).map(function (p) { return p && typeof p === 'object' ? (md ? '`' + p.c + '`' : p.c) : p; }).join(''); }
+function trimWsp(s) { return s.replace(/^[ \t]+|[ \t]+$/g, ''); }
+function plural(n, one, many) { return n + ' ' + (n === 1 ? one : (many || one + 's')); }
+
+/* ---------- Sites and hosts ---------- */
+// A small built-in subset of the Public Suffix List (ICANN and common private entries). Hosts under other suffixes
+// fall back to the PSL default rule: the last label is the public suffix.
+var PSL = ('com net org edu gov mil int info biz io co ai app dev page me tv cc us uk de fr nl eu jp cn in au ca br ru it es se ch th sg my id vn ph kr tw hk nz za ' +
+  'co.uk org.uk ac.uk gov.uk me.uk ltd.uk plc.uk net.uk com.au net.au org.au edu.au gov.au co.jp ne.jp or.jp ac.jp go.jp co.th in.th ac.th go.th or.th net.th ' +
+  'com.sg edu.sg gov.sg com.my com.br com.cn com.hk com.tw co.kr co.nz co.za co.in co.id com.vn com.ph com.mx com.ar com.tr co.il ' +
+  'github.io gitlab.io vercel.app netlify.app pages.dev workers.dev herokuapp.com appspot.com web.app firebaseapp.com azurewebsites.net ' +
+  'cloudfront.net blogspot.com onrender.com fly.dev glitch.me repl.co ngrok.io ngrok-free.app trycloudflare.com s3.amazonaws.com azurestaticapps.net').split(/\s+/);
+var PSL_SET = {}; PSL.forEach(function (s) { PSL_SET[s] = true; });
+function isIP(host) { return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.charAt(0) === '[' || host.indexOf(':') !== -1; }
+function publicSuffix(host) {
+  var l = host.split('.');
+  for (var i = 0; i < l.length; i++) { var c = l.slice(i).join('.'); if (PSL_SET[c]) return { ps: c, known: true }; }
+  return { ps: l[l.length - 1], known: false };
+}
+function registrable(host) {
+  if (isIP(host)) return host;
+  var p = publicSuffix(host).ps;
+  if (host === p) return host;
+  var rest = host.slice(0, host.length - p.length - 1).split('.');
+  return rest[rest.length - 1] + '.' + p;
+}
+function siteOf(u) { return u.protocol.slice(0, -1) + '://' + registrable(u.hostname); }
+// Chromium treats these as secure for cookies even over http (tested: localhost, *.localhost and 127.0.0.1).
+function isLocal(host) { return host === 'localhost' || /\.localhost$/.test(host) || /^127\.\d+\.\d+\.\d+$/.test(host) || host === '[::1]'; }
+function isSecureUrl(u) { return u.protocol === 'https:' || u.protocol === 'wss:' || isLocal(u.hostname); }
+function domainMatch(host, d) { return host === d || (!isIP(host) && host.length > d.length && host.slice(-d.length - 1) === '.' + d); }
+function pathMatch(rp, cp) {
+  if (rp === cp) return true;
+  if (rp.indexOf(cp) === 0 && (cp.slice(-1) === '/' || rp.charAt(cp.length) === '/')) return true;
+  return false;
+}
+function defaultPath(u) {
+  var p = u.pathname;
+  if (!p || p.charAt(0) !== '/') return '/';
+  var i = p.lastIndexOf('/');
+  return i <= 0 ? '/' : p.slice(0, i);
+}
+function toURL(s) {
+  s = String(s || '').trim();
+  if (!s) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = 'https://' + s;
+  try { var u = new URL(s); return /^https?:$/.test(u.protocol) ? u : null; } catch (e) { return null; }
+}
+
+/* ---------- Dates (the cookie-date algorithm of RFC 6265bis 5.1.1) ---------- */
+var MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+function parseCookieDate(s) {
+  var toks = s.split(/[\x09\x20-\x2F\x3B-\x40\x5B-\x60\x7B-\x7E]+/).filter(Boolean);
+  var time = null, day = null, month = null, year = null, m;
+  toks.forEach(function (t) {
+    if (!time && (m = /^(\d{1,2}):(\d{1,2}):(\d{1,2})(?:\D.*)?$/.exec(t))) { time = [+m[1], +m[2], +m[3]]; return; }
+    if (day == null && (m = /^(\d{1,2})(?:\D.*)?$/.exec(t))) { day = +m[1]; return; }
+    if (month == null && MONTHS.indexOf(t.slice(0, 3).toLowerCase()) !== -1) { month = MONTHS.indexOf(t.slice(0, 3).toLowerCase()); return; }
+    if (year == null && (m = /^(\d{2,4})(?:\D.*)?$/.exec(t))) { year = +m[1]; }
+  });
+  if (year != null) { if (year >= 70 && year <= 99) year += 1900; else if (year >= 0 && year <= 69) year += 2000; }
+  if (!time || day == null || month == null || year == null) return null;
+  if (day < 1 || day > 31 || year < 1601 || time[0] > 23 || time[1] > 59 || time[2] > 59) return null;
+  var ms = Date.UTC(year, month, day, time[0], time[1], time[2]);
+  if (new Date(ms).getUTCDate() !== day) return null;
+  return ms;
+}
+var DAY = 86400000, CAP = 400 * DAY;
+
+/* ---------- Input: Set-Cookie lines from a response, curl output or HAR ---------- */
+function extractLines(text) {
+  var t = String(text || '').trim(), out = { lines: [], harUrl: null, note: null };
+  if (!t) return out;
+  if (t.charAt(0) === '{') {
+    try {
+      var har = JSON.parse(t), ents = (har.log && har.log.entries) || [];
+      ents.forEach(function (e) {
+        ((e.response && e.response.headers) || []).forEach(function (x) {
+          if (String(x.name).toLowerCase() === 'set-cookie') {
+            if (!out.harUrl) out.harUrl = e.request && e.request.url;
+            String(x.value).split('\n').forEach(function (v) { if (v.trim()) out.lines.push(v); });
+          }
+        });
+      });
+      out.note = out.lines.length ? 'Read ' + plural(out.lines.length, 'Set-Cookie header') + ' from the HAR file.' : 'The HAR file has no Set-Cookie response headers.';
+      return out;
+    } catch (e) { /* not JSON: read as text */ }
+  }
+  var lines = t.replace(/\r\n?/g, '\n').split('\n'), sawHeader = false, sawSetCookie = false, plain = [];
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i].replace(/^[<>]\s?/, '').trim();
+    if (!l) continue;
+    var m = /^set-cookie\s*:\s*(.*)$/i.exec(l);
+    if (m) {
+      sawSetCookie = true;
+      if (m[1]) out.lines.push(m[1]);
+      else if (i + 1 < lines.length) out.lines.push(lines[++i].trim()); // DevTools copies "set-cookie" and the value on separate lines
+      continue;
+    }
+    if (/^set-cookie$/i.test(l) && i + 1 < lines.length) { sawSetCookie = true; out.lines.push(lines[++i].trim()); continue; }
+    if (/^HTTP\/[\d.]+\s+\d{3}/i.test(l) || /^:?[A-Za-z][\w-]*:\s/.test(l) && !/^[^=;]*=/.test(l.split(':')[0])) { sawHeader = true; continue; }
+    plain.push(l);
+  }
+  if (!sawSetCookie && !sawHeader) out.lines = plain;
+  return out;
+}
+
+/* ---------- Parse one Set-Cookie value (RFC 6265bis 5.6) ---------- */
+function parseSetCookie(raw, now) {
+  var c = { raw: raw, name: '', value: '', attrs: [], reject: null, secure: false, httpOnly: false, partitioned: false, sameSite: 'unspecified', sameSiteRaw: null, priority: null, domainAttr: null, pathAttr: undefined, maxAge: null, expires: null };
+  var semi = raw.indexOf(';'), nv = semi === -1 ? raw : raw.slice(0, semi), rest = semi === -1 ? '' : raw.slice(semi + 1);
+  var eq = nv.indexOf('=');
+  if (eq === -1) { c.value = trimWsp(nv); c.noEquals = true; } else { c.name = trimWsp(nv.slice(0, eq)); c.value = trimWsp(nv.slice(eq + 1)); }
+  if (/[\x00-\x08\x0A-\x1F\x7F]/.test(raw)) c.reject = ['It contains a control character, so the whole cookie is dropped.'];
+  else if (!c.name && !c.value) c.reject = ['The name and the value are both empty, so there is nothing to store.'];
+  else if (c.name.length + c.value.length > 4096) c.reject = ['Name plus value is ' + (c.name.length + c.value.length) + ' characters. The limit is 4096, so the whole cookie is dropped.'];
+  rest.split(';').forEach(function (av) {
+    if (!trimWsp(av)) return;
+    var i = av.indexOf('='), n = trimWsp(i === -1 ? av : av.slice(0, i)), v = i === -1 ? '' : trimWsp(av.slice(i + 1));
+    var a = { name: n, value: v, hasValue: i !== -1, key: n.toLowerCase(), ok: true, note: '' };
+    c.attrs.push(a);
+    function ignore(why) { a.ok = false; a.note = why; }
+    if (v.length > 1024) return ignore('value longer than 1024 characters, so the attribute is ignored');
+    switch (a.key) {
+      case 'expires': var d = parseCookieDate(v); if (d == null) ignore('not a date the browser can read, so it is ignored'); else c.expires = { ms: d, text: v }; break;
+      case 'max-age': if (!/^-?\d+$/.test(v)) ignore('not a whole number, so it is ignored'); else c.maxAge = parseInt(v, 10); break;
+      case 'domain': if (v === '') ignore('empty, so it is ignored'); else c.domainAttr = v; break;
+      case 'path': c.pathAttr = (v && v.charAt(0) === '/') ? v : null; if (c.pathAttr === null) ignore(v ? 'does not start with /, so the default path is used' : 'empty, so the default path is used'); break;
+      case 'secure': c.secure = true; break;
+      case 'httponly': c.httpOnly = true; break;
+      case 'samesite': c.sameSiteRaw = v; var s = v.toLowerCase(); if (s === 'strict' || s === 'lax' || s === 'none') c.sameSite = s; else { c.sameSite = 'unspecified'; ignore('not Strict, Lax or None, so the cookie is treated as if SameSite were missing'); } break;
+      case 'partitioned': c.partitioned = true; break;
+      case 'priority': var p = v.toLowerCase(); if (p === 'low' || p === 'medium' || p === 'high') c.priority = p; else ignore('not Low, Medium or High'); break;
+      default: ignore('not a cookie attribute, so it is ignored');
+    }
+  });
+  // Mark earlier duplicates as overridden: the last one counts.
+  var seen = {};
+  for (var j = c.attrs.length - 1; j >= 0; j--) { var at = c.attrs[j]; if (!at.ok || at.key === 'secure' || at.key === 'httponly' || at.key === 'partitioned') continue; if (seen[at.key]) { at.ok = false; at.note = 'a later ' + at.name + ' attribute overrides it'; } seen[at.key] = true; }
+  // Expiry: Max-Age wins over Expires, wherever they appear.
+  if (c.maxAge != null) {
+    if (c.maxAge <= 0) c.expiry = { kind: 'past', src: 'Max-Age' };
+    else c.expiry = cap({ kind: 'date', src: 'Max-Age', at: now + c.maxAge * 1000 }, now);
+    if (c.expires) c.attrs.forEach(function (a) { if (a.key === 'expires' && a.ok) { a.ok = false; a.note = 'Max-Age is also set, and Max-Age wins'; } });
+  } else if (c.expires) {
+    c.expiry = c.expires.ms <= now ? { kind: 'past', src: 'Expires' } : cap({ kind: 'date', src: 'Expires', at: c.expires.ms }, now);
+  } else c.expiry = { kind: 'session' };
+  return c;
+}
+function cap(e, now) { if (e.at - now > CAP) { e.capped = true; e.asked = e.at; e.at = now + CAP; } return e; }
+
+/* ---------- Will the browser store it? (RFC 6265bis 5.7 plus Chromium's rules) ---------- */
+// ctx: { url, setBy, page, tpc, existing: [names] }
+function storeOne(c, ctx, jar) {
+  var steps = [], u = ctx.url, host = u.hostname, secureOrigin = isSecureUrl(u);
+  function st(status, title, detail) { steps.push({ status: status, title: title, detail: detail || null }); }
+  function reject(title, detail) { st('fail', title, detail); return { status: 'rejected', steps: steps, why: title }; }
+  if (c.reject) return reject('Dropped while parsing', c.reject);
+  if (c.noEquals) st('info', 'No "=" in the cookie, so its name is empty', ['The whole text is the value. The browser sends it as ', C(c.value), ' with no name, which most servers cannot read.']);
+
+  // Domain
+  var hostOnly = true, domain = host;
+  if (c.domainAttr != null) {
+    var d = c.domainAttr.toLowerCase().replace(/^\./, '');
+    if (/\.$/.test(d)) return reject('Domain ends with a dot', ['Chromium rejects ', C('Domain=' + c.domainAttr), '. Remove the trailing dot.']);
+    if (isIP(host)) {
+      if (d !== host) return reject('Domain does not match the IP address', ['The response came from ', C(host), '. For an IP address, Domain must be exactly that address (or left out).']);
+      st('pass', 'Domain equals the IP address', ['The cookie stays host-only for ', C(host), '.']);
+    } else {
+      var ps = publicSuffix(d);
+      if (ps.ps === d) {
+        if (d === host) st('warn', 'Domain is a public suffix but equals the host', [C(d), ' is a public suffix' + (ps.known ? '' : ' (no known suffix, so the last label counts as one)') + '. Because it equals the host, the cookie is kept as host-only for ', C(host), '.']);
+        else return reject('Domain is a public suffix', [C('Domain=' + c.domainAttr), ' would cover every site under ', C(d), ', so the browser refuses it' + (ps.known ? '.' : '. (This page uses a built-in subset of the Public Suffix List; a name it does not know counts by its last label.)')]);
+      } else if (!domainMatch(host, d)) {
+        return reject('Domain does not cover this host', ['The response came from ', C(host), ', which is not ', C(d), ' or a subdomain of it. A site can only set cookies for itself and its parent domains.']);
+      } else { hostOnly = false; domain = d; st('pass', 'Domain=' + d + ' covers this host', ['The cookie is sent to ', C(d), ' and every subdomain of it.']); }
+    }
+  } else st('pass', 'No Domain: host-only', ['Sent only to ', C(host), ', not to its subdomains or parent domain.']);
+
+  // Path
+  var path = c.pathAttr ? c.pathAttr : defaultPath(u);
+  if (c.pathAttr) st('pass', 'Path=' + path, null);
+  else st('info', 'Default path: ' + path, c.pathAttr === null ? ['The Path attribute is invalid, so the browser uses the directory of the response URL.'] : ['No Path attribute, so the browser uses the directory of the response URL, ', C(u.pathname), '. Set ', C('Path=/'), ' to send it to the whole site.']);
+
+  // Secure
+  if (c.secure) {
+    if (!secureOrigin) return reject('Secure cookie from an http page', ['Only https responses may set Secure cookies (Chromium also allows localhost, *.localhost and 127.0.0.1 over http).']);
+    st('pass', 'Secure', u.protocol === 'http:' ? ['Allowed over http because ', C(host), ' is a local address, which Chromium treats as secure.'] : null);
+  }
+  if (c.sameSite === 'none' && !c.secure) return reject('SameSite=None without Secure', ['Chrome and Edge reject it. Add ', C('Secure'), '.']);
+
+  // Prefixes, matched case-insensitively (tested: __secure- and __host- are enforced too).
+  var lname = c.name.toLowerCase(), lval = c.value.toLowerCase();
+  if (!c.name && (lval.indexOf('__secure-') === 0 || lval.indexOf('__host-') === 0)) return reject('A nameless cookie whose value looks like a prefix', ['RFC 6265bis rejects it, so a server cannot fake a __Secure- or __Host- cookie with an empty name.']);
+  if (lname.indexOf('__secure-') === 0) {
+    if (!c.secure) return reject('__Secure- prefix without Secure', ['A cookie whose name starts with __Secure- (in any letter case) must have the Secure attribute.']);
+    st('pass', '__Secure- prefix rules met', null);
+  }
+  if (lname.indexOf('__host-') === 0) {
+    var bad = [];
+    if (!c.secure) bad.push('Secure is missing');
+    if (c.domainAttr != null) bad.push('it has a Domain attribute');
+    if (c.pathAttr !== '/') bad.push(c.pathAttr ? 'Path is ' + c.pathAttr + ', not /' : 'there is no Path=/ attribute (the default path does not count)');
+    if (bad.length) return reject('__Host- prefix rules broken', ['A __Host- cookie needs Secure, Path=/ and no Domain. Here ' + bad.join(', ') + '.']);
+    st('pass', '__Host- prefix rules met', ['Locked to ', C(host), ' and the whole site.']);
+  }
+  if (c.partitioned && !c.secure) return reject('Partitioned without Secure', ['A Partitioned (CHIPS) cookie must be Secure.']);
+
+  // Where the response was loaded
+  var pk = null, pkCross = false, eff = c.sameSite === 'unspecified' ? 'lax' : c.sameSite;
+  if (ctx.setBy === 'nav') {
+    st('pass', 'Set by a top-level page load', ['Every SameSite value can be set here, even when a link on another site led to it.']);
+    if (c.partitioned) pk = siteOf(u);
+  } else {
+    var page = ctx.page;
+    if (!page) st('warn', 'Fill in the page that loaded it', 'Without the top-level page, the same-site check below assumes the request was same-site.');
+    var pageSite = page ? siteOf(page) : siteOf(u), cross = pageSite !== siteOf(u);
+    if (ctx.setBy === 'fetchso' && page && page.origin !== u.origin) return reject('Cross-origin fetch without credentials: \'include\'', ['With the default ', C("credentials: 'same-origin'"), ' a cross-origin response\'s Set-Cookie is ignored, not only the request\'s cookies. Use ', C("credentials: 'include'"), ' (and CORS with Access-Control-Allow-Credentials).']);
+    if (cross) {
+      if (eff !== 'none') return reject('Set from a cross-site ' + (ctx.setBy === 'iframe' ? 'iframe' : 'request') + ' with SameSite=' + (c.sameSite === 'unspecified' ? 'Lax (the default)' : cap1(c.sameSite)), ['The page ', C(pageSite), ' and the response ', C(siteOf(u)), ' are different sites' + schemeNote(page, u) + '. Chrome and Edge only store SameSite=None; Secure cookies from a cross-site subresource' + (c.sameSite === 'unspecified' ? ', and a cookie without SameSite counts as Lax' : '') + '.']);
+      if (c.partitioned) { pk = pageSite; pkCross = true; st('pass', 'Partitioned: stored for ' + pageSite + ' only', ['This copy is kept in a separate jar for the top-level site ', C(pageSite), '. It is not sent when ', C(siteOf(u)), ' is visited directly or embedded elsewhere.']); }
+      else if (ctx.tpc === 'block') return reject('Third-party cookies are blocked', ['It is set from a cross-site context and is not Partitioned. Add ', C('Partitioned'), ' to keep one copy per embedding site.']);
+      else st('warn', 'Third-party cookie: depends on the browser', ['Stored now because third-party cookies are allowed (Chrome and Edge default). Safari, Brave and Chrome Incognito block it; Firefox keeps it only inside ', C(pageSite), '. ', C('Partitioned'), ' works everywhere CHIPS is supported.']);
+    } else {
+      st('pass', 'Set from a same-site ' + (ctx.setBy === 'iframe' ? 'iframe' : 'request'), page ? ['The page ', C(pageSite), ' and the response are the same site.'] : null);
+      if (c.partitioned) { pk = pageSite; pkCross = false; }
+    }
+  }
+
+  // Leave secure cookies alone (only matters for a truly insecure origin).
+  if (!c.secure && !secureOrigin && ctx.existing.indexOf(c.name) !== -1) return reject('Would overwrite a Secure cookie from http', ['A Secure cookie named ', C(c.name), ' already exists, and an http page may not replace or shadow it.']);
+
+  // Expiry
+  var rec = { name: c.name, value: c.value, domain: domain, hostOnly: hostOnly, path: path, secure: c.secure, httpOnly: c.httpOnly, sameSite: c.sameSite, partitionKey: pk, partitionCross: pkCross, expiry: c.expiry, src: c };
+  if (c.expiry.kind === 'past') {
+    var gone = jar.filter(function (r) { return sameKey(r, rec); });
+    st('info', 'Expiry is in the past: this deletes, it does not store', ['It removes a stored cookie only if name, Domain' + (hostOnly ? ' (host-only ' + domain + ')' : ' (' + domain + ')') + ' and Path (' + path + ') all match' + (gone.length ? '. It matches one set above.' : '. A cookie stored with another Path or Domain stays.')]);
+    return { status: 'deleted', steps: steps, rec: rec };
+  }
+  if (c.expiry.capped) st('warn', 'Lifetime capped at 400 days', ['The cookie asks to live until ' + fmtDate(c.expiry.asked) + '. Browsers cap it at 400 days.']);
+  return { status: 'stored', steps: steps, rec: rec };
+}
+function cap1(s) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function schemeNote(a, b) { return a && b && registrable(a.hostname) === registrable(b.hostname) && a.protocol !== b.protocol ? ' (same domain, but http and https are different sites)' : ''; }
+function sameKey(a, b) { return a.name === b.name && a.domain === b.domain && a.hostOnly === b.hostOnly && a.path === b.path && a.partitionKey === b.partitionKey && a.partitionCross === b.partitionCross; }
+
+/* ---------- Will it be sent? (RFC 6265bis 5.8.3 plus Chromium's rules) ---------- */
+// req: { url, page, kind, tpc, fresh }
+function sendOne(r, req) {
+  var steps = [], u = req.url, page = req.page || u;
+  function st(status, title, detail) { steps.push({ status: status, title: title, detail: detail || null }); }
+  function no(title, detail) { st('fail', title, detail); return { sent: false, steps: steps, why: title }; }
+  var top = req.kind === 'navget' || req.kind === 'navpost';
+  if (req.kind === 'fetchomit') return no('credentials: \'omit\'', ['fetch sends no cookies at all.']);
+  if (req.kind === 'fetchso' && page.origin !== u.origin) return no('Cross-origin fetch with default credentials', ['The default ', C("credentials: 'same-origin'"), ' sends cookies only to the page\'s own origin (', C(page.origin), '). Use ', C("credentials: 'include'"), '.']);
+  if (r.hostOnly ? u.hostname !== r.domain : !domainMatch(u.hostname, r.domain)) return no(r.hostOnly ? 'Host-only cookie for another host' : 'Domain does not cover this host', [r.hostOnly ? ['It is only sent to ', C(r.domain), ', and the request goes to ', C(u.hostname), '.'] : ['It covers ', C(r.domain), ' and its subdomains, not ', C(u.hostname), '.']]);
+  st('pass', r.hostOnly ? 'Host matches' : 'Domain ' + r.domain + ' covers ' + u.hostname, u.port ? ['Ports do not matter for cookies.'] : null);
+  if (!pathMatch(u.pathname, r.path)) return no('Path does not match', ['The cookie\'s path is ', C(r.path), ', the request path is ', C(u.pathname), '.' + (r.path.slice(-1) === '/' && u.pathname + '/' === r.path ? ' A path ending in / does not match the same path without it.' : u.pathname.toLowerCase().indexOf(r.path.toLowerCase()) === 0 ? ' Paths match case-sensitively and only at a / boundary.' : '')]);
+  st('pass', 'Path ' + r.path + ' matches', null);
+  if (r.secure) {
+    if (!isSecureUrl(u)) return no('Secure cookie on an http request', ['Secure cookies go only to https (and to local addresses such as localhost).']);
+    st('pass', 'Secure: the request URL counts as secure', null);
+  }
+  var tSite = siteOf(u), pSite = siteOf(page), same = tSite === pSite, topSite = top ? tSite : pSite;
+  var eff = r.sameSite === 'unspecified' ? 'lax' : r.sameSite, label = r.sameSite === 'unspecified' ? 'No SameSite (Lax by default)' : 'SameSite=' + cap1(r.sameSite);
+  var rel = same ? 'same-site' : 'cross-site';
+  var sn = schemeNote(page, u);
+  if (eff === 'strict') {
+    if (!same) return no(label + ' on a cross-site request', ['The page ', C(pSite), ' and the request ', C(tSite), ' are different sites' + sn + '. Strict cookies are left out' + (top ? ', even on a link click.' : '.')]);
+    st('pass', label + ': same-site request', null);
+  } else if (eff === 'lax') {
+    if (same) st('pass', label + ': same-site request', null);
+    else if (req.kind === 'navget') st('pass', label + ': top-level GET navigation', ['Lax cookies are sent when the user follows a link or redirect from another site.']);
+    else if (req.kind === 'navpost' && r.sameSite === 'unspecified' && req.fresh) st('warn', 'Sent by the "Lax+POST" exception', ['Chrome and Edge still send a cookie without SameSite on a cross-site top-level POST if it is less than 2 minutes old (verified in Edge 158). After 2 minutes it is not sent. Set SameSite explicitly rather than rely on this.']);
+    else return no(label + ' on a cross-site ' + kindLabel(req.kind), ['The page ', C(pSite), ' and the request ', C(tSite), ' are different sites' + sn + '. Lax cookies only go cross-site on a top-level GET navigation' + (req.kind === 'navpost' && r.sameSite === 'unspecified' ? ' (or, within 2 minutes of being set, a top-level POST)' : '') + '.' + (r.sameSite === 'unspecified' ? ' Firefox and Safari treat a missing SameSite as None and would send it.' : '')]);
+  } else st('pass', 'SameSite=None: sent on ' + rel + ' requests', null);
+
+  // Partitions and third-party cookies
+  var third = !top && !same;
+  if (r.partitionKey) {
+    var cross = tSite !== topSite;
+    if (r.partitionKey !== topSite || r.partitionCross !== cross) return no('Partitioned for another top-level site', ['This copy belongs to ', C(r.partitionKey), r.partitionCross ? ' (set while embedded there)' : ' (set as a first-party cookie)', '. Here the top-level site is ', C(topSite), cross ? ' and the request is embedded.' : '.']);
+    st('pass', 'Partition matches the top-level site', ['Partitioned cookies are not affected by third-party cookie blocking.']);
+  } else if (third) {
+    if (req.tpc === 'block') return no('Third-party cookie, and they are blocked', ['The request goes to ', C(tSite), ' from a page on ', C(pSite), '. Make it ', C('Partitioned'), ' if one copy per embedding site is enough.']);
+    st('warn', 'Third-party cookie: depends on the browser', ['Sent because third-party cookies are allowed (Chrome and Edge default). Safari, Brave and Chrome Incognito do not send it; Firefox sends only a copy set while embedded on ', C(pSite), '.']);
+  }
+  return { sent: true, steps: steps };
+}
+function kindLabel(k) { return { navget: 'link click', navpost: 'form POST', iframe: 'iframe', sub: 'subresource', fetchinc: 'fetch', fetchso: 'fetch', fetchomit: 'fetch' }[k] || 'request'; }
+function order(list) { return list.slice().sort(function (a, b) { return b.rec.path.length - a.rec.path.length || a.rec.created - b.rec.created; }); }
+
+/* ---------- Run everything ---------- */
+function evaluate(inp, now) {
+  now = now || Date.now();
+  var ex = extractLines(inp.text), res = { ex: ex, cookies: [], jar: [] };
+  var setUrl = toURL(inp.setUrl) || (ex.harUrl ? toURL(ex.harUrl) : null);
+  res.setUrl = setUrl;
+  if (!ex.lines.length || !setUrl) return res;
+  var ctx = { url: setUrl, setBy: inp.setBy || 'nav', page: toURL(inp.setPage), tpc: inp.tpc || 'allow', existing: String(inp.existing || '').split(/[\s,]+/).filter(Boolean) };
+  if (ctx.setBy === 'nav') ctx.page = null;
+  var jar = [], created = 0;
+  (inp.jar || []).forEach(function (r) { r.created = created++; jar.push(r); });
+  ex.lines.forEach(function (line, i) {
+    var c = parseSetCookie(line, now), s = storeOne(c, ctx, jar);
+    var item = { i: i, c: c, store: s };
+    if (s.rec) {
+      var old = jar.filter(function (r) { return sameKey(r, s.rec); })[0];
+      if (s.status === 'stored') {
+        if (old) { s.rec.created = old.created; jar[jar.indexOf(old)] = s.rec; s.replaced = true; if (old.item) old.item.store.overwritten = 'replaced'; } else { s.rec.created = created++; jar.push(s.rec); }
+        s.rec.item = item;
+      } else if (old) { jar.splice(jar.indexOf(old), 1); if (old.item) old.item.store.overwritten = 'deleted'; }
+    }
+    res.cookies.push(item);
+  });
+  res.jar = jar;
+  var rq = toURL(inp.reqUrl);
+  if (rq) {
+    res.req = { url: rq, page: toURL(inp.reqPage) || null, kind: inp.reqKind || 'navget', tpc: ctx.tpc, fresh: inp.age === 'fresh' };
+    var sent = [];
+    jar.forEach(function (rec) { rec.send = sendOne(rec, res.req); if (rec.send.sent) sent.push({ rec: rec }); });
+    res.cookies.forEach(function (it) { if (it.store.status === 'stored' && !it.store.overwritten) it.send = it.store.rec.send; });
+    res.sentList = order(sent);
+    res.header = res.sentList.map(function (s) { return pair(s.rec); }).join('; ');
+    res.sentCount = sent.length;
+  }
+  // document.cookie on a top-level page at the response URL (or another page URL for tests).
+  var ju = toURL(inp.jsUrl) || setUrl;
+  res.jsUrl = ju;
+  var js = jar.filter(function (r) {
+    return !r.httpOnly && (r.hostOnly ? ju.hostname === r.domain : domainMatch(ju.hostname, r.domain)) && pathMatch(ju.pathname, r.path) && (!r.secure || isSecureUrl(ju)) &&
+      (!r.partitionKey || (r.partitionKey === siteOf(ju) && !r.partitionCross));
+  });
+  res.docCookie = order(js.map(function (r) { return { rec: r }; })).map(function (s) { return pair(s.rec); }).join('; ');
+  res.jsNames = js;
+  return res;
+}
+function pair(r) { return r.name ? r.name + '=' + r.value : r.value; }
+
+/* ---------- Fixes ---------- */
+var INTENTS = [
+  ['keep', 'Make it work as written (smallest change)'],
+  ['site', 'Login or session cookie for this site only'],
+  ['subdomains', 'Shared with all subdomains'],
+  ['cross', 'Sent when other sites call or embed this site'],
+  ['partitioned', 'Embedded widget: one copy per embedding site'],
+  ['js', 'Readable by JavaScript (non-sensitive, e.g. theme)'],
+  ['delete', 'Delete it']
+];
+function lifetime(c) {
+  if (c.maxAge != null && c.maxAge > 0) return 'Max-Age=' + Math.min(c.maxAge, 400 * 86400);
+  if (c.expires && c.expiry.kind === 'date') return c.expiry.capped ? 'Max-Age=' + 400 * 86400 : 'Expires=' + new Date(c.expires.ms).toUTCString();
+  return null;
+}
+function fixFor(it, intent, ctx, show) {
+  var c = it.c, u = ctx.url, rec = it.store.rec, notes = [], a = [];
+  var name = c.name, val = show ? c.value : (c.value ? '<value>' : '');
+  var lname = name.toLowerCase(), isHost = lname.indexOf('__host-') === 0, isSec = lname.indexOf('__secure-') === 0;
+  var life = lifetime(c), secureOk = isSecureUrl(u);
+  if (intent === 'delete') {
+    a.push(name + '=');
+    var d = rec ? (rec.hostOnly ? null : rec.domain) : null;
+    if (d) a.push('Domain=' + d);
+    a.push('Path=' + (rec ? rec.path : (c.pathAttr || '/')));
+    a.push('Max-Age=0');
+    if (c.secure || isHost || isSec) a.push('Secure');
+    if (c.partitioned) { a.push('SameSite=None', 'Partitioned'); notes.push('A Partitioned cookie can only be deleted from the same top-level site it was set under.'); }
+    notes.push('Domain and Path must be the same as when the cookie was set, or the browser keeps the old one.');
+    return { line: 'Set-Cookie: ' + a.join('; '), notes: notes };
+  }
+  if (intent === 'keep') {
+    var domBad = it.store.status === 'rejected' && /Domain/.test(it.store.why || '');
+    a.push(name + '=' + val);
+    if (c.domainAttr != null && !isHost) {
+      if (rec && !rec.hostOnly) a.push('Domain=' + rec.domain);
+      else if (!rec && !domBad) a.push('Domain=' + c.domainAttr.toLowerCase().replace(/^./, ''));
+      else if (domBad) notes.push('Domain removed: ' + c.domainAttr + ' cannot be set from ' + u.hostname + '. Without it, the cookie is host-only.');
+    } else if (c.domainAttr != null && isHost) notes.push('Domain removed: a __Host- cookie may not have one.');
+    var cross = it.store.status === 'rejected' && /cross-site|Third-party/.test(it.store.why || '');
+    a.push('Path=' + (isHost ? '/' : (c.pathAttr || '/')));
+    if (!c.pathAttr && !isHost) notes.push('Path=/ added so the cookie is sent to the whole site; the default was ' + defaultPath(u) + '.');
+    if (c.expiry.kind === 'past') { notes.push('This line deletes the cookie (its expiry is in the past). If you meant to store it, remove the expiry or set Max-Age to the number of seconds it should live.'); a.push(c.maxAge != null ? 'Max-Age=0' : 'Expires=Thu, 01 Jan 1970 00:00:00 GMT'); }
+    else if (life) a.push(life);
+    else if (c.expires == null && c.attrs.some(function (x) { return x.key === 'expires'; })) notes.push('Expires removed: the browser could not read the date. Use Max-Age=<seconds> or an HTTP date like "' + new Date(Date.UTC(2027, 0, 1)).toUTCString() + '".');
+    var needSecure = c.secure || c.sameSite === 'none' || isHost || isSec || c.partitioned || cross;
+    if (needSecure) a.push('Secure');
+    if (c.httpOnly) a.push('HttpOnly');
+    var ss = cross ? 'None' : c.sameSite === 'unspecified' ? (c.sameSiteRaw ? 'Lax' : null) : cap1(c.sameSite);
+    if (ss) a.push('SameSite=' + ss);
+    if (cross && !c.partitioned) notes.push('SameSite=None; Secure added because it is set from a cross-site context. Add Partitioned too if third-party cookie blocking matters.');
+    if (c.partitioned) a.push('Partitioned');
+    if (c.priority) a.push('Priority=' + cap1(c.priority));
+    if (needSecure && !secureOk) notes.push('Secure needs an https response: serve ' + u.host + ' over https.');
+    if (/fetch without credentials/.test(it.store.why || '')) notes.push("Call fetch with credentials: 'include' and answer with Access-Control-Allow-Credentials: true.");
+    if (c.reject && /4096/.test(c.reject[0])) notes.push('Still too large: keep name plus value under 4096 characters, for example by storing an ID and keeping the data on the server.');
+    return { line: 'Set-Cookie: ' + a.join('; '), notes: notes };
+  }
+  a.push(name + '=' + val);
+  if (intent === 'subdomains') {
+    var reg = registrable(u.hostname);
+    if (isHost) notes.push('A __Host- cookie cannot have Domain. Rename it (for example to __Secure-' + name.slice(7) + ').');
+    if (isIP(u.hostname) || reg === u.hostname && publicSuffix(u.hostname).ps === u.hostname) notes.push(u.hostname + ' has no parent domain to share with, so Domain is left out.');
+    else a.push('Domain=' + reg);
+  }
+  a.push('Path=/');
+  if (life) a.push(life);
+  a.push('Secure');
+  if (intent !== 'js') a.push('HttpOnly');
+  a.push(intent === 'cross' || intent === 'partitioned' ? 'SameSite=None' : 'SameSite=Lax');
+  if (intent === 'partitioned') a.push('Partitioned');
+  if (intent === 'site' && !isHost && !isSec) notes.push('Renaming it __Host-' + (name || 'name') + ' makes the browser enforce Secure, Path=/ and no Domain.');
+  if (intent === 'site') notes.push('Use SameSite=Strict if links from other sites should land logged out.');
+  if (intent === 'cross') notes.push('This is a third-party cookie when another site embeds or calls you: Safari, Brave and Chrome Incognito block it, and Firefox keeps a separate copy per top-level site. Partitioned is the reliable option for embeds.');
+  if (intent === 'cross') notes.push("Cross-site fetch also needs credentials: 'include' and Access-Control-Allow-Credentials: true.");
+  if (intent === 'partitioned') notes.push('The embedded page gets a separate copy on each top-level site, and none when your site is opened directly.');
+  if (intent === 'js') notes.push('Without HttpOnly any script on the page can read it, so keep tokens and session IDs out of it.');
+  if (!secureOk) notes.push('Secure needs an https response: serve ' + u.host + ' over https.');
+  return { line: 'Set-Cookie: ' + a.join('; '), notes: notes };
+}
+
+/* ---------- Rendering ---------- */
+function mask(v, show) { if (show) return v; if (!v) return '(empty)'; return '•'.repeat(Math.min(8, Math.max(4, v.length))) + ' (' + v.length + ' chars)'; }
+function fmtDate(ms) { var d = new Date(ms); return d.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC'); }
+function rel(ms, now) {
+  var s = Math.round((ms - now) / 1000), a = Math.abs(s), t;
+  if (a < 90) t = plural(a, 'second'); else if (a < 5400) t = plural(Math.round(a / 60), 'minute'); else if (a < 129600) t = plural(Math.round(a / 3600), 'hour'); else t = plural(Math.round(a / 86400), 'day');
+  return s >= 0 ? 'in ' + t : t + ' ago';
+}
+function expiryText(c, now) {
+  var e = c.expiry;
+  if (e.kind === 'session') return 'Session (no expiry set)';
+  if (e.kind === 'past') return 'In the past (' + e.src + '): deletes';
+  return fmtDate(e.at) + ' (' + rel(e.at, now) + ', from ' + e.src + (e.capped ? ', capped at 400 days' : '') + ')';
+}
+function inputs() {
+  return { text: $('sc').value, setUrl: $('setUrl').value, setBy: $('setBy').value, setPage: $('setPage').value, tpc: $('tpc').value, existing: $('existing').value,
+    reqUrl: $('reqUrl').value, reqPage: $('reqPage').value, reqKind: $('reqKind').value, age: $('age').value };
+}
+var fixIntent = 'keep', last = null;
+var ICONS = { pass: '✓', fail: '✕', warn: '!', skip: '–', info: 'i' };
+function stepList(steps) {
+  return h('ol', { class: 'steps' }, steps.map(function (s) {
+    return h('li', { class: 'step ' + s.status }, h('span', { class: 'ic', 'aria-hidden': 'true', text: ICONS[s.status] }),
+      h('div', null, h('div', { class: 'tt', text: s.title }), s.detail ? h('div', { class: 'dd' }, toNodes(flat(s.detail))) : null));
+  }));
+}
+function flat(a) { var o = []; (function f(x) { if (Array.isArray(x)) x.forEach(f); else o.push(x); })(a); return o; }
+
+function render() {
+  var out = $('out'); out.textContent = '';
+  var inp = inputs(), now = Date.now(), r = evaluate(inp, now), show = $('showValues').checked;
+  $('setPageWrap').hidden = $('setBy').value === 'nav';
+  last = { inp: inp, r: r, now: now };
+  if (!r.ex.lines.length || !r.setUrl) {
+    out.append(h('div', { class: 'verdict none' }, h('h2', { text: !r.ex.lines.length ? 'Paste some Set-Cookie headers' : 'Fill in the response URL' }),
+      h('p', { text: !r.ex.lines.length ? (r.ex.note || 'Or load the sample above.') : 'The URL that sent the headers decides which Domain, Path and Secure settings are allowed.' })));
+    return;
+  }
+  var n = r.cookies.length, stored = r.cookies.filter(function (x) { return x.store.status === 'stored'; }).length;
+  var rej = r.cookies.filter(function (x) { return x.store.status === 'rejected'; }).length, del = r.cookies.filter(function (x) { return x.store.status === 'deleted'; }).length;
+  var title = stored === n ? (n === 1 ? 'The cookie is stored' : 'All ' + n + ' cookies are stored') : stored === 0 ? (del === n ? (n === 1 ? 'This deletes a cookie' : 'These delete cookies') : n === 1 ? 'The cookie is rejected' : 'None of the ' + n + ' cookies is stored') : stored + ' of ' + n + ' cookies are stored';
+  var sub = [];
+  if (rej) sub.push(plural(rej, 'rejected cookie') + ': the browser drops ' + (rej === 1 ? 'it' : 'them') + ' silently (DevTools → Network → Cookies shows a warning icon).');
+  if (del) sub.push(plural(del, 'line') + ' with a past expiry delete' + (del === 1 ? 's' : '') + ' instead of storing.');
+  if (r.req) sub.push(r.sentCount ? plural(r.sentCount, 'cookie') + ' sent with the request below.' : 'No cookie is sent with the request below.');
+  var copyMd = h('button', { class: 'btn sm', type: 'button', onclick: function () { copyText(markdown(), copyMd, 'Copy Markdown'); } }, 'Copy Markdown');
+  out.append(h('div', { class: 'verdict ' + (rej === 0 && stored ? 'ok' : stored ? 'mixed' : del === n ? 'none' : 'bad') },
+    h('div', { class: 'vh' }, h('h2', { text: title }), copyMd), h('p', { text: sub.join(' ') }),
+    r.ex.note ? h('p', { style: 'font-size:13px;color:var(--muted)', text: r.ex.note }) : null));
+
+  // Cookie header and document.cookie
+  out.append(h('h2', { class: 'sec', text: 'What the server and JavaScript see' }));
+  var hdr = r.req ? r.header : null;
+  out.append(h('div', { class: 'outgrid' },
+    h('div', null, h('h3', null, 'Cookie request header ', h('span', { text: r.req ? 'for ' + r.req.url.href : '(fill in a request URL)' })),
+      h('pre', { text: r.req ? (hdr ? 'Cookie: ' + maskHeader(r, 'header', show) : '(no Cookie header)') : '–' }),
+      r.req && r.sentCount > 1 ? h('p', { class: 'hint', text: 'Order: longer Path first, then the cookie created earlier. Servers should not depend on it.' }) : null),
+    h('div', null, h('h3', null, 'document.cookie ', h('span', { text: 'on ' + r.setUrl.href })),
+      h('pre', { text: r.docCookie ? JSON.stringify(maskHeader(r, 'doc', show)) : '""' }),
+      h('p', { class: 'hint', text: 'HttpOnly cookies never appear here, and neither do cookies for another path or host.' }))));
+
+  // Per cookie
+  out.append(h('h2', { class: 'sec', text: 'Cookie by cookie' }));
+  var list = h('div', { class: 'cks' });
+  r.cookies.forEach(function (it) { list.append(cookieCard(it, r, now, show)); });
+  out.append(list);
+
+  // Fix
+  out.append(h('h2', { class: 'sec', text: 'The fix: Set-Cookie lines for what you want' }));
+  var sel = h('select', { 'aria-label': 'What the cookies are for', onchange: function () { fixIntent = sel.value; paintFix(); } }, INTENTS.map(function (x) { return h('option', { value: x[0], text: x[1] }); }));
+  sel.value = fixIntent;
+  var pre = h('pre'), nl = h('ul', { class: 'fixnotes' });
+  var copy = h('button', { class: 'btn sm', type: 'button', onclick: function () { copyText(pre.textContent, copy, 'Copy'); } }, 'Copy');
+  function paintFix() {
+    var ctx = { url: r.setUrl }, lines = [], notes = [];
+    r.cookies.forEach(function (it) { var f = fixFor(it, fixIntent, ctx, show); lines.push(f.line); f.notes.forEach(function (x) { notes.push((it.c.name || '(no name)') + ': ' + x); }); });
+    pre.textContent = lines.join('\n');
+    nl.textContent = ''; notes.forEach(function (x) { nl.append(h('li', { text: x })); });
+  }
+  out.append(h('div', { class: 'fixhead' }, sel, h('span', { text: show ? '' : 'Values show as <value> while "Show cookie values" is off.' }), copy), pre, nl);
+  paintFix();
+
+  // Notes
+  var notes = browserNotes(r);
+  if (notes.length) {
+    out.append(h('h2', { class: 'sec', text: 'Worth knowing' }));
+    out.append(h('div', { class: 'notes' }, notes.map(function (x) { return h('div', { class: 'note' }, h('b', { text: x[0] }), x[1]); })));
+  }
+}
+function maskHeader(r, which, show) {
+  var list = which === 'header' ? (r.sentList || []) : order(r.jsNames.map(function (x) { return { rec: x }; }));
+  return list.map(function (s) { var v = show ? s.rec.value : (s.rec.value ? '…' : ''); return s.rec.name ? s.rec.name + '=' + v : v; }).join('; ');
+}
+function cookieCard(it, r, now, show) {
+  var c = it.c, s = it.store, badges = [];
+  if (s.status === 'stored') badges.push(h('span', { class: 'badge ' + (s.overwritten ? 'skip' : 'ok'), text: s.overwritten ? 'Stored, then ' + s.overwritten + ' by a later line' : s.replaced ? 'Stored (replaces earlier)' : 'Stored' }));
+  else if (s.status === 'deleted') badges.push(h('span', { class: 'badge skip', text: 'Deletes' }));
+  else badges.push(h('span', { class: 'badge bad', text: 'Rejected' }));
+  if (it.send) badges.push(h('span', { class: 'badge ' + (it.send.sent ? (it.send.steps.some(function (x) { return x.status === 'warn'; }) ? 'warn' : 'ok') : 'bad'), text: it.send.sent ? 'Sent' : 'Not sent' }));
+  if (s.status === 'stored') badges.push(h('span', { class: 'badge skip', text: c.httpOnly ? 'Hidden from JS' : 'Visible to JS' }));
+  var attrs = [
+    ['Domain', s.rec ? (s.rec.hostOnly ? s.rec.domain + ' (host-only)' : s.rec.domain + ' and subdomains') : (c.domainAttr != null ? c.domainAttr : '(host-only)')],
+    ['Path', s.rec ? s.rec.path : (c.pathAttr || '(default)')],
+    ['Expires', expiryText(c, now)],
+    ['Secure', c.secure ? 'yes' : 'no'],
+    ['HttpOnly', c.httpOnly ? 'yes' : 'no'],
+    ['SameSite', c.sameSite === 'unspecified' ? 'not set (Lax in Chrome and Edge)' : cap1(c.sameSite)],
+    ['Partitioned', c.partitioned ? (s.rec && s.rec.partitionKey ? 'yes, for ' + s.rec.partitionKey : 'yes') : 'no'],
+    ['Priority', c.priority ? cap1(c.priority) + ' (Chromium only)' : 'Medium (default)']
+  ];
+  var ign = c.attrs.filter(function (a) { return !a.ok; });
+  return h('article', { class: 'ck' },
+    h('div', { class: 'ckhead' }, h('span', { class: 'nm', text: c.name || '(no name)' }), h('span', { class: 'val', text: '= ' + mask(c.value, show) }), h('div', { class: 'badges' }, badges)),
+    show ? h('p', { class: 'raw', text: c.raw }) : null,
+    h('div', { class: 'attrs' }, attrs.map(function (a) { return h('div', { class: 'attr' }, h('div', { class: 'k', text: a[0] }), h('div', { class: 'v', text: a[1] })); })),
+    ign.length ? h('div', { class: 'ignored' }, 'Ignored:', ign.map(function (a) { return h('span', { class: 'chip n', title: a.note, text: a.name + (a.hasValue ? '=' + (a.value.length > 40 ? a.value.slice(0, 37) + '…' : a.value) : '') }); }),
+      h('span', { text: ign.map(function (a) { return a.name + ': ' + a.note; }).join('. ') + '.' })) : null,
+    h('div', { class: 'cols' },
+      h('div', null, h('h3', { text: 'Will the browser store it?' }), stepList(s.steps)),
+      h('div', null, h('h3', { text: 'Will this request send it?' }), it.send ? stepList(it.send.steps) : h('p', { class: 'hint', text: !r.req ? 'Fill in a request URL to check.' : s.status === 'stored' ? 'A later line ' + (s.overwritten || 'replaces') + ' it.' : 'It is not stored, so it is never sent.' }))));
+}
+function browserNotes(r) {
+  var n = [], cs = r.cookies.map(function (x) { return x.c; });
+  n.push(['Verdicts follow Chromium', 'Checked against Edge 158 with a local test server: storing, sending, the Cookie header order and document.cookie. Firefox and Safari differ in places; the steps say where.']);
+  if (cs.some(function (c) { return c.sameSite === 'unspecified'; })) n.push(['Cookies without SameSite', 'Chrome and Edge treat them as Lax (and still send them on a cross-site top-level POST for 2 minutes after they are set). Firefox and Safari treat them as None. Set SameSite explicitly so every browser behaves the same.']);
+  if (cs.some(function (c) { return c.sameSite === 'none'; }) || r.cookies.some(function (it) { return it.send && it.send.steps.some(function (s) { return /Third-party/.test(s.title); }); }))
+    n.push(['Third-party cookies differ by browser', 'Chrome and Edge allow them by default today, unless the user blocks them or uses Chrome Incognito. Safari and Brave block them. Firefox\'s Total Cookie Protection keeps a separate jar per top-level site. Partitioned (CHIPS) cookies are the portable way to keep state in an embed.']);
+  if (r.setUrl && r.setUrl.protocol === 'http:' && isLocal(r.setUrl.hostname)) n.push(['localhost is special', 'Chromium treats http://localhost, *.localhost and 127.0.0.1 as secure, so Secure, __Secure- and __Host- cookies work there without https. A deployed http site cannot do this. localhost and 127.0.0.1 are different sites, and so are a.localhost and b.localhost.']);
+  n.push(['Public suffixes', 'This page uses a built-in subset of the Public Suffix List (' + PSL.length + ' entries such as co.uk, github.io and vercel.app). A suffix it does not know counts by its last label, as browsers do for unknown names.']);
+  return n;
+}
+
+/* ---------- Markdown ---------- */
+function markdown() {
+  if (!last) return '';
+  var r = last.r, inp = last.inp, show = $('showValues').checked, L = [];
+  L.push('## Cookie Inspector report', '');
+  L.push('- Set by: `' + (r.setUrl ? r.setUrl.href : '') + '` (' + $('setBy').selectedOptions[0].text + (inp.setBy !== 'nav' && inp.setPage ? ' on `' + inp.setPage.trim() + '`' : '') + ')');
+  if (r.req) L.push('- Request: `' + r.req.url.href + '` (' + $('reqKind').selectedOptions[0].text + ') from `' + (r.req.page ? r.req.page.href : r.req.url.href) + '`');
+  L.push('- Third-party cookies: ' + $('tpc').selectedOptions[0].text, '');
+  L.push('| Cookie | Value | Stored? | Sent with the request? | document.cookie |', '|---|---|---|---|---|');
+  r.cookies.forEach(function (it) {
+    var s = it.store, why = function (steps) { var f = steps.filter(function (x) { return x.status === 'fail' || x.status === 'warn'; })[0]; return f ? f.title : ''; };
+    var st = s.status === 'stored' ? (s.overwritten ? s.overwritten + ' by a later line' : 'yes') + (why(s.steps) ? ' (' + why(s.steps) + ')' : '') : s.status === 'deleted' ? 'deletes (expiry in the past)' : 'no: ' + s.why;
+    var se = it.send ? (it.send.sent ? 'yes' + (why(it.send.steps) ? ' (' + why(it.send.steps) + ')' : '') : 'no: ' + it.send.why) : '–';
+    L.push('| `' + (it.c.name || '(no name)') + '` | ' + (show ? '`' + it.c.value.replace(/\|/g, '\\|') + '`' : mask(it.c.value, false)) + ' | ' + st.replace(/\|/g, '\\|') + ' | ' + se.replace(/\|/g, '\\|') + ' | ' + (s.status !== 'stored' ? '–' : it.c.httpOnly ? 'hidden (HttpOnly)' : 'visible') + ' |');
+  });
+  L.push('');
+  if (r.req) L.push('Cookie header: ' + (r.header ? '`' + maskHeader(r, 'header', show) + '`' : '(none)'));
+  L.push('document.cookie on `' + r.setUrl.href + '`: `' + maskHeader(r, 'doc', show) + '`', '');
+  var f = r.cookies.map(function (it) { return fixFor(it, fixIntent, { url: r.setUrl }, show).line; });
+  L.push('Fix (' + INTENTS.filter(function (x) { return x[0] === fixIntent; })[0][1] + '):', '', '```http', f.join('\n'), '```', '');
+  L.push('_Verdicts follow Chromium (checked in Edge). Firefox and Safari differ for third-party cookies and cookies without SameSite._');
+  return L.join('\n');
+}
+function copyText(t, btn, label) {
+  function done() { btn.textContent = 'Copied'; setTimeout(function () { btn.textContent = label; }, 1400); }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, function () { fallback(); });
+  else fallback();
+  function fallback() { var ta = h('textarea', { style: 'position:fixed;opacity:0' }); ta.value = t; document.body.append(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) {} ta.remove(); }
+}
+
+/* ---------- Samples ---------- */
+var SAMPLES = {
+  login: { setUrl: 'https://shop.example.com/login', setBy: 'nav', tpc: 'allow', reqUrl: 'https://api.example.com/v1/cart', reqPage: 'https://shop.example.com/cart', reqKind: 'fetchinc', age: 'old',
+    text: 'HTTP/2 302\nlocation: /account\nset-cookie: session_id=s%3A8f2c1e9a7b64d0e1; Path=/; Secure; HttpOnly; SameSite=Lax\nset-cookie: __Host-csrf=Zx81aQpLm3; Path=/; Secure; SameSite=Strict\n' +
+      'set-cookie: cart_id=c-4821; Domain=example.com; Path=/; Max-Age=2592000; Secure; HttpOnly\nset-cookie: ab_test=variant-b; Domain=example.org; Path=/\nset-cookie: consent=analytics; SameSite=None; Max-Age=31536000\n' +
+      'set-cookie: __Secure-theme=dark; Path=/; Expires=Sat, 01 Jan 2028 00:00:00 GMT\nset-cookie: last_seen=1733800000; Path=/account; Expires=next week' },
+  widget: { setUrl: 'https://widget.example.net/embed', setBy: 'iframe', setPage: 'https://news.example.org/article', tpc: 'allow', reqUrl: 'https://widget.example.net/api/state', reqPage: 'https://news.example.org/article', reqKind: 'fetchinc', age: 'old',
+    text: 'Set-Cookie: wsid=Qm9vayBjbHViIDQy; Path=/; Secure; HttpOnly; SameSite=None; Partitioned\nSet-Cookie: w_pref=compact; Path=/; Max-Age=86400\nSet-Cookie: w_seen=1; Path=/; Secure; SameSite=None; Max-Age=604800' },
+  local: { setUrl: 'http://localhost:8080/auth/login', setBy: 'fetchinc', setPage: 'http://localhost:5173/', tpc: 'allow', reqUrl: 'http://localhost:8080/api/me', reqPage: 'http://127.0.0.1:5173/', reqKind: 'fetchinc', age: 'old',
+    text: 'Set-Cookie: token=eyJhbGciOiJIUzI1NiJ9.e30.sig; Path=/; HttpOnly; SameSite=Strict\nSet-Cookie: refresh=r-77a1c9; Path=/auth/refresh; HttpOnly; Secure; SameSite=Strict\nSet-Cookie: dev_flag=on; Domain=localhost; Path=/\nSet-Cookie: __Host-sid=f00d; Secure; Path=/; SameSite=Lax' },
+  logout: { setUrl: 'https://app.example.com/settings/logout', setBy: 'nav', tpc: 'allow', reqUrl: 'https://app.example.com/', reqPage: 'https://mail.example.net/inbox', reqKind: 'navget', age: 'old',
+    text: 'HTTP/1.1 303 See Other\nLocation: /\nSet-Cookie: session_id=; Expires=Thu, 01 Jan 1970 00:00:00 GMT\nSet-Cookie: remember=; Max-Age=0; Domain=example.com; Path=/\nSet-Cookie: locale=en-GB; Max-Age=999999999; Path=/; SameSite=Lax\nSet-Cookie: promo=summer; Path=/; SameSite=Strict' }
+};
+function fill(s) {
+  $('sc').value = s.text || ''; $('setUrl').value = s.setUrl || ''; $('setBy').value = s.setBy || 'nav'; $('setPage').value = s.setPage || ''; $('tpc').value = s.tpc || 'allow';
+  $('existing').value = s.existing || ''; $('reqUrl').value = s.reqUrl || ''; $('reqPage').value = s.reqPage || ''; $('reqKind').value = s.reqKind || 'navget'; $('age').value = s.age || 'old';
+  render();
+}
+
+/* ---------- Wire up ---------- */
+var root = document.documentElement, themeBtn = $('theme');
+function curTheme() { return root.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'); }
+function themeLabel() { themeBtn.setAttribute('aria-label', curTheme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'); }
+themeLabel();
+themeBtn.addEventListener('click', function () {
+  var n = curTheme() === 'dark' ? 'light' : 'dark'; root.dataset.theme = n;
+  try { localStorage.setItem('cookie-inspector:theme', n); } catch (e) {}
+  themeLabel();
+});
+var timer;
+['sc', 'setUrl', 'setPage', 'existing', 'reqUrl', 'reqPage'].forEach(function (id) { $(id).addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(render, 150); }); });
+['setBy', 'tpc', 'reqKind', 'age', 'showValues'].forEach(function (id) { $(id).addEventListener('change', render); });
+$('loadSample').addEventListener('click', function () { $('scenario').value = ''; fill(SAMPLES.login); });
+$('scenario').addEventListener('change', function (e) { if (SAMPLES[e.target.value]) fill(SAMPLES[e.target.value]); });
+$('reset').addEventListener('click', function () { fill({}); $('scenario').value = ''; });
+document.addEventListener('dragover', function (e) { e.preventDefault(); });
+document.addEventListener('drop', function (e) { e.preventDefault(); var f = e.dataTransfer && e.dataTransfer.files[0]; if (f) f.text().then(function (t) { $('sc').value = t; render(); }); });
+
+// Exposed for the test harness; harmless in normal use.
+window.cookieInspector = { evaluate: evaluate, parseSetCookie: parseSetCookie, siteOf: siteOf, extractLines: extractLines, fixFor: fixFor, markdown: markdown };
+render();
+})();
+</script>
+</body>
+</html>
